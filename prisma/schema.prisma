@@ -1,0 +1,108 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model MenuItem {
+  id               String            @id @default(cuid())
+  code             String            @unique
+  name             String
+  subtitle         String
+  price            Int
+  category         String            @default("PORSI") // PORSI | ADDON
+  portionCount     Int               @default(1)
+  tahuCount        Int               @default(0)
+  accentColor      String            @default("amber")
+  isActive         Boolean           @default(true)
+  sortOrder        Int               @default(0)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  bomItems         BomItem[]
+  transactionItems TransactionItem[]
+}
+
+model RawMaterial {
+  id                String     @id @default(cuid())
+  code              String     @unique
+  name              String
+  unit              String
+  initialDailyStock Float
+  currentStock      Float
+  minThreshold      Float
+  unitCost          Int        @default(0)
+  updatedAt         DateTime   @updatedAt
+  bomItems          BomItem[]
+  stockLogs         StockLog[]
+}
+
+model BomItem {
+  id            String      @id @default(cuid())
+  menuItemId    String
+  rawMaterialId String
+  quantityUsed  Float
+  menuItem      MenuItem    @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  rawMaterial   RawMaterial @relation(fields: [rawMaterialId], references: [id], onDelete: Cascade)
+
+  @@unique([menuItemId, rawMaterialId])
+}
+
+model StockLog {
+  id            String      @id @default(cuid())
+  rawMaterialId String
+  changeAmount  Float
+  reason        String // RESTOCK | SALE_BOM_DEDUCTION | DAILY_ADJUSTMENT | INITIAL_SEED
+  referenceId   String?
+  note          String?
+  createdAt     DateTime    @default(now())
+  rawMaterial   RawMaterial @relation(fields: [rawMaterialId], references: [id], onDelete: Cascade)
+}
+
+model Transaction {
+  id                String            @id @default(cuid())
+  orderCode         String            @unique
+  paymentMethod     String // QRIS | TUNAI
+  status            String            @default("PENDING") // PENDING | PAID | ANOMALY_UNDERPAID | CANCELLED
+  expectedAmount    Int
+  paidAmount        Int               @default(0)
+  outletTag         String            @default("Gerobak 01 - Alun-alun")
+  qrisPayload       String?
+  bomDeducted       Boolean           @default(false)
+  gatewayProvider   String? // SIMULATOR | MIDTRANS | XENDIT | CASH
+  gatewayRawPayload String?
+  paidAt            DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  items             TransactionItem[]
+  anomalyLogs       AnomalyLog[]
+}
+
+model TransactionItem {
+  id            String      @id @default(cuid())
+  transactionId String
+  menuItemId    String
+  menuName      String
+  quantity      Int
+  unitPrice     Int
+  subtotal      Int
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  menuItem      MenuItem    @relation(fields: [menuItemId], references: [id])
+}
+
+model AnomalyLog {
+  id              String      @id @default(cuid())
+  transactionId   String
+  orderCode       String
+  anomalyType     String // ANOMALY_UNDERPAID | CANCELLED_TIMEOUT | AMOUNT_MISMATCH
+  expectedAmount  Int
+  actualAmount    Int
+  shortfallAmount Int
+  outletTag       String
+  description     String
+  rawPayload      String?
+  createdAt       DateTime    @default(now())
+  transaction     Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+}

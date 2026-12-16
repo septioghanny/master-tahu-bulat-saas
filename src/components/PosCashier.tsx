@@ -30,11 +30,20 @@ interface MenuItemDto {
   accentColor: string;
 }
 
-const OUTLET_OPTIONS = [
+const DEFAULT_OUTLET =
+  process.env.NEXT_PUBLIC_DEFAULT_OUTLET || "Gerobak 01 - Alun-alun";
+
+const BASE_OUTLET_OPTIONS = [
   "Gerobak 01 - Alun-alun",
   "Gerobak 02 - Pasar Baru",
   "Gerobak 03 - Depan Kampus",
 ];
+
+const OUTLET_OPTIONS = BASE_OUTLET_OPTIONS.includes(DEFAULT_OUTLET)
+  ? BASE_OUTLET_OPTIONS
+  : [DEFAULT_OUTLET, ...BASE_OUTLET_OPTIONS];
+
+const OUTLET_STORAGE_KEY = "mtb_selected_outlet";
 
 const CARD_ACCENTS: Record<string, string> = {
   amber: "border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-950",
@@ -59,10 +68,38 @@ export function PosCashier() {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [cart, setCart] = useState<Record<string, number>>({});
-  const [outletTag, setOutletTag] = useState(OUTLET_OPTIONS[0]);
+  const [outletTag, setOutletTag] = useState(DEFAULT_OUTLET);
   const [submitting, setSubmitting] = useState<"QRIS" | "TUNAI" | null>(null);
-  const [activeQrisTx, setActiveQrisTx] = useState<PosTransaction | null>(null);
+  const [pendingQrisTx, setPendingQrisTx] = useState<PosTransaction | null>(null);
+  const [qrisModalOpen, setQrisModalOpen] = useState(false);
   const [cashSuccessTx, setCashSuccessTx] = useState<PosTransaction | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        const savedOutlet = window.localStorage.getItem(OUTLET_STORAGE_KEY);
+        if (savedOutlet && OUTLET_OPTIONS.includes(savedOutlet)) {
+          setOutletTag(savedOutlet);
+        }
+      } catch {
+        // abaikan jika localStorage diblokir browser
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleOutletChange = (nextOutlet: string) => {
+    setOutletTag(nextOutlet);
+    try {
+      window.localStorage.setItem(OUTLET_STORAGE_KEY, nextOutlet);
+    } catch {
+      // abaikan jika localStorage diblokir browser
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -165,7 +202,8 @@ export function PosCashier() {
       }
 
       if (paymentMethod === "QRIS") {
-        setActiveQrisTx(data.transaction);
+        setPendingQrisTx(data.transaction);
+        setQrisModalOpen(true);
       } else {
         // Tunai langsung LUNAS + potong BOM otomatis
         setCart({});
@@ -187,7 +225,8 @@ export function PosCashier() {
   };
 
   const handleQrisCompleteReset = useCallback(() => {
-    setActiveQrisTx(null);
+    setQrisModalOpen(false);
+    setPendingQrisTx(null);
     setCart({});
   }, []);
 
@@ -217,7 +256,7 @@ export function PosCashier() {
           <select
             id="outlet-select"
             value={outletTag}
-            onChange={(e) => setOutletTag(e.target.value)}
+            onChange={(e) => handleOutletChange(e.target.value)}
             className="bg-transparent text-xs font-extrabold text-slate-800 outline-none sm:text-sm"
           >
             {OUTLET_OPTIONS.map((opt) => (
@@ -228,6 +267,26 @@ export function PosCashier() {
           </select>
         </div>
       </div>
+
+      {pendingQrisTx && !qrisModalOpen && (
+        <div className="flex flex-col justify-between gap-3 rounded-2xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-amber-950 shadow-sm sm:flex-row sm:items-center">
+          <div className="flex items-center gap-2.5 text-xs font-bold sm:text-sm">
+            <QrCode className="h-5 w-5 shrink-0 text-amber-600" />
+            <span>
+              Ada tagihan QRIS menunggu pembayaran:{" "}
+              <strong className="font-mono">{pendingQrisTx.orderCode}</strong> (
+              {formatRupiah(pendingQrisTx.expectedAmount)})
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setQrisModalOpen(true)}
+            className="shrink-0 rounded-xl bg-slate-900 px-4 py-2 text-xs font-black text-amber-400 transition hover:bg-slate-800 active:scale-95"
+          >
+            Buka Layar QRIS
+          </button>
+        </div>
+      )}
 
       {errorMsg && (
         <div className="flex items-center gap-2 rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-bold text-red-700">
@@ -531,7 +590,7 @@ export function PosCashier() {
       </div>
 
       {/* Mobile Sticky Bottom Quick Bar when Cart has items */}
-      {totalAmount > 0 && !activeQrisTx && !cashSuccessTx && (
+      {totalAmount > 0 && !qrisModalOpen && !cashSuccessTx && (
         <div className="fixed inset-x-0 bottom-0 z-20 border-t-2 border-slate-900 bg-white/95 p-3 shadow-2xl backdrop-blur lg:hidden">
           <div className="mx-auto flex max-w-2xl items-center justify-between gap-2">
             <div>
@@ -566,11 +625,12 @@ export function PosCashier() {
       )}
 
       {/* Modal Dynamic QRIS + Simulator + Full-Screen Status */}
-      {activeQrisTx && (
+      {pendingQrisTx && qrisModalOpen && (
         <QrisPaymentModal
-          transaction={activeQrisTx}
+          key={pendingQrisTx.id}
+          transaction={pendingQrisTx}
           onCompleteReset={handleQrisCompleteReset}
-          onDismiss={() => setActiveQrisTx(null)}
+          onDismiss={() => setQrisModalOpen(false)}
         />
       )}
 

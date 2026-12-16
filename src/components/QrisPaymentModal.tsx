@@ -58,6 +58,7 @@ export function QrisPaymentModal({
   const [tx, setTx] = useState<PosTransaction>(initialTx);
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [simulating, setSimulating] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [countdown, setCountdown] = useState(4);
   const [simFeedback, setSimFeedback] = useState<string | null>(null);
@@ -76,22 +77,29 @@ export function QrisPaymentModal({
   useEffect(() => {
     if (tx.status !== "PENDING") return;
 
-    const poll = setInterval(async () => {
+    let active = true;
+    const checkStatus = async () => {
       try {
         const res = await fetch(`/api/transactions/${encodeURIComponent(tx.orderCode)}`, {
           cache: "no-store",
         });
         if (!res.ok) return;
         const data = (await res.json()) as { transaction?: PosTransaction };
-        if (data.transaction && data.transaction.status !== "PENDING") {
+        if (active && data.transaction && data.transaction.status !== "PENDING") {
           setTx(data.transaction);
         }
       } catch {
         // abaikan error jaringan sementara
       }
-    }, 2000);
+    };
 
-    return () => clearInterval(poll);
+    checkStatus();
+    const poll = setInterval(checkStatus, 2000);
+
+    return () => {
+      active = false;
+      clearInterval(poll);
+    };
   }, [tx.orderCode, tx.status]);
 
   // Trigger suara TTS & audio alert tepat sekali ketika status berubah dari PENDING
@@ -195,6 +203,33 @@ export function QrisPaymentModal({
     },
     [simulating, tx.orderCode, tx.expectedAmount]
   );
+
+  const handleCancelPending = useCallback(async () => {
+    if (cancelling || simulating) return;
+    setCancelling(true);
+    setSimFeedback(null);
+
+    try {
+      const res = await fetch(`/api/transactions/${encodeURIComponent(tx.orderCode)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "CANCEL" }),
+      });
+      const data = (await res.json()) as {
+        transaction?: PosTransaction;
+        error?: string;
+      };
+      if (data.transaction) {
+        setTx(data.transaction);
+      } else if (data.error) {
+        setSimFeedback(data.error);
+      }
+    } catch {
+      setSimFeedback("Gagal membatalkan transaksi ke server.");
+    } finally {
+      setCancelling(false);
+    }
+  }, [cancelling, simulating, tx.orderCode]);
 
   // ============================================================================
   // FULL-SCREEN CONFIRMATION: PAID (HIJAU TERANG - 4 DETIK AUTO RESET)
@@ -438,6 +473,22 @@ export function QrisPaymentModal({
                 </span>
               ))}
             </div>
+          </div>
+
+          <div className="mt-3 flex justify-end">
+            <button
+              type="button"
+              disabled={cancelling || simulating !== null}
+              onClick={handleCancelPending}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-extrabold text-red-700 transition hover:bg-red-100 disabled:opacity-60"
+            >
+              {cancelling ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <XCircle className="h-3.5 w-3.5" />
+              )}
+              <span>Batalkan Pesanan QRIS</span>
+            </button>
           </div>
         </div>
 

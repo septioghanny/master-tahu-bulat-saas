@@ -24,15 +24,26 @@ function crc16Ccitt(input: string): string {
   return crc.toString(16).toUpperCase().padStart(4, "0");
 }
 
+function formatTerminalId(outletTag?: string): string {
+  if (!outletTag) return "GEROBAK01";
+  const cleaned = outletTag
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 20);
+  return cleaned || "GEROBAK01";
+}
+
 export function generateDynamicQrisPayload(params: {
   orderCode: string;
   amount: number;
+  outletTag?: string;
   merchantName?: string;
   merchantCity?: string;
 }): string {
   const {
     orderCode,
     amount,
+    outletTag,
     merchantName = "MASTER TAHU BULAT",
     merchantCity = "BANDUNG",
   } = params;
@@ -44,8 +55,9 @@ export function generateDynamicQrisPayload(params: {
     tlv("02", "ID2026000012345") +
     tlv("03", "UMI");
 
-  // Tag 62: Additional Data Field Template (Reference / Order ID unik)
-  const additionalData = tlv("01", orderCode.slice(0, 25)) + tlv("07", "GEROBAK01");
+  // Tag 62: Additional Data Field Template (Reference / Order ID unik + Terminal ID gerobak)
+  const additionalData =
+    tlv("01", orderCode.slice(0, 25)) + tlv("07", formatTerminalId(outletTag));
 
   const payloadWithoutCrc =
     tlv("00", "01") + // Payload Format Indicator

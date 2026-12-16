@@ -66,6 +66,7 @@ interface DashboardResponse {
   kpi: DashboardKpi;
   transactions: TransactionRow[];
   anomalyLogs: AnomalyLogRow[];
+  outlets?: string[];
 }
 
 const STATUS_FILTERS = [
@@ -118,14 +119,15 @@ function StatusBadge({ status }: { status: string }) {
 export function OwnerDashboard() {
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [outletFilter, setOutletFilter] = useState("ALL");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadDashboard = useCallback(async (filter: string) => {
+  const loadDashboard = useCallback(async (status: string, outlet: string) => {
     try {
       setRefreshing(true);
       const res = await fetch(
-        `/api/dashboard?status=${encodeURIComponent(filter)}`,
+        `/api/dashboard?status=${encodeURIComponent(status)}&outlet=${encodeURIComponent(outlet)}`,
         { cache: "no-store" }
       );
       if (!res.ok) throw new Error("Gagal memuat dashboard.");
@@ -141,9 +143,10 @@ export function OwnerDashboard() {
 
   useEffect(() => {
     let active = true;
-    fetch(`/api/dashboard?status=${encodeURIComponent(statusFilter)}`, {
-      cache: "no-store",
-    })
+    fetch(
+      `/api/dashboard?status=${encodeURIComponent(statusFilter)}&outlet=${encodeURIComponent(outletFilter)}`,
+      { cache: "no-store" }
+    )
       .then((res) => {
         if (!res.ok) throw new Error("Gagal memuat dashboard.");
         return res.json() as Promise<DashboardResponse>;
@@ -161,7 +164,7 @@ export function OwnerDashboard() {
     return () => {
       active = false;
     };
-  }, [statusFilter]);
+  }, [statusFilter, outletFilter]);
 
   if (loading || !data) {
     return (
@@ -176,7 +179,7 @@ export function OwnerDashboard() {
     );
   }
 
-  const { kpi, transactions, anomalyLogs } = data;
+  const { kpi, transactions, anomalyLogs, outlets = [] } = data;
   const qrisSharePct =
     kpi.totalOmzetHariIni > 0
       ? Math.round((kpi.omzetQrisHariIni / kpi.totalOmzetHariIni) * 100)
@@ -200,6 +203,25 @@ export function OwnerDashboard() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2">
+            <MapPin className="h-4 w-4 text-orange-600" />
+            <label htmlFor="dashboard-outlet-filter" className="sr-only">
+              Filter Gerobak
+            </label>
+            <select
+              id="dashboard-outlet-filter"
+              value={outletFilter}
+              onChange={(e) => setOutletFilter(e.target.value)}
+              className="bg-transparent text-xs font-extrabold text-slate-800 outline-none sm:text-sm"
+            >
+              <option value="ALL">Semua Gerobak</option>
+              {outlets.map((outlet) => (
+                <option key={outlet} value={outlet}>
+                  {outlet}
+                </option>
+              ))}
+            </select>
+          </div>
           {kpi.lowStockCount > 0 && (
             <Link
               href="/inventory"
@@ -211,7 +233,7 @@ export function OwnerDashboard() {
           )}
           <button
             type="button"
-            onClick={() => loadDashboard(statusFilter)}
+            onClick={() => loadDashboard(statusFilter, outletFilter)}
             disabled={refreshing}
             className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm font-bold text-slate-800 hover:bg-slate-100 active:scale-95"
           >
@@ -329,11 +351,17 @@ export function OwnerDashboard() {
           <div className="space-y-3">
             {anomalyLogs.map((log) => {
               const isUnderpaid = log.anomalyType === "ANOMALY_UNDERPAID";
+              const isAmountMismatch = log.anomalyType === "AMOUNT_MISMATCH";
+              const badgeLabel = isUnderpaid
+                ? "BAYAR KURANG / FRAUD"
+                : isAmountMismatch
+                  ? "NOMINAL TIDAK COCOK"
+                  : "BATAL / TIMEOUT";
               return (
                 <div
                   key={log.id}
                   className={`rounded-2xl border p-4 ${
-                    isUnderpaid
+                    isUnderpaid || isAmountMismatch
                       ? "border-red-300 bg-red-50/70"
                       : "border-amber-200 bg-amber-50/60"
                   }`}
@@ -342,12 +370,12 @@ export function OwnerDashboard() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`rounded-lg px-2.5 py-1 text-[11px] font-black uppercase ${
-                          isUnderpaid
+                          isUnderpaid || isAmountMismatch
                             ? "bg-red-600 text-white"
                             : "bg-amber-500 text-slate-950"
                         }`}
                       >
-                        {isUnderpaid ? "BAYAR KURANG / FRAUD" : "BATAL / TIMEOUT"}
+                        {badgeLabel}
                       </span>
                       <span className="font-mono text-xs font-extrabold text-slate-800">
                         {log.orderCode}

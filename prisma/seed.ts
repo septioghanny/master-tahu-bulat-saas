@@ -300,6 +300,7 @@ async function main() {
         ? generateDynamicQrisPayload({
             orderCode: sample.orderCode,
             amount: expectedAmount,
+            outletTag: sample.outletTag,
           })
         : null;
 

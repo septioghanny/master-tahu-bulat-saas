@@ -1,21 +1,30 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { prisma } from "@/lib/prisma";
-
-function startOfToday(): Date {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-}
+import { startOfTodayWIB } from "@/lib/format";
 
 export async function GET(request: NextRequest) {
   await connection();
   const statusFilter = request.nextUrl.searchParams.get("status") || "ALL";
+  const outletFilter = request.nextUrl.searchParams.get("outlet") || "ALL";
   try {
-    const todayStart = startOfToday();
+    const todayStart = startOfTodayWIB();
+    const outletWhere =
+      outletFilter && outletFilter !== "ALL"
+        ? { outletTag: outletFilter }
+        : undefined;
 
-    const [todayTransactions, filteredTransactions, anomalyLogs, rawMaterials] =
+    const txWhere = {
+      ...(statusFilter && statusFilter !== "ALL" ? { status: statusFilter } : {}),
+      ...(outletWhere ?? {}),
+    };
+
+    const [todayTransactions, filteredTransactions, anomalyLogs, rawMaterials, allOutletRows] =
       await Promise.all([
         prisma.transaction.findMany({
-          where: { createdAt: { gte: todayStart } },
+          where: {
+            createdAt: { gte: todayStart },
+            ...(outletWhere ?? {}),
+          },
           include: {
             items: {
               include: {
@@ -25,10 +34,7 @@ export async function GET(request: NextRequest) {
           },
         }),
         prisma.transaction.findMany({
-          where:
-            statusFilter && statusFilter !== "ALL"
-              ? { status: statusFilter }
-              : undefined,
+          where: Object.keys(txWhere).length > 0 ? txWhere : undefined,
           orderBy: { createdAt: "desc" },
           take: 100,
           include: {
@@ -37,6 +43,7 @@ export async function GET(request: NextRequest) {
           },
         }),
         prisma.anomalyLog.findMany({
+          where: outletWhere,
           orderBy: { createdAt: "desc" },
           take: 50,
           include: {
@@ -50,6 +57,11 @@ export async function GET(request: NextRequest) {
           },
         }),
         prisma.rawMaterial.findMany(),
+        prisma.transaction.findMany({
+          select: { outletTag: true },
+          distinct: ["outletTag"],
+          orderBy: { outletTag: "asc" },
+        }),
       ]);
 
     const paidToday = todayTransactions.filter((t) => t.status === "PAID");
@@ -103,6 +115,7 @@ export async function GET(request: NextRequest) {
       },
       transactions: filteredTransactions,
       anomalyLogs,
+      outlets: allOutletRows.map((row) => row.outletTag),
     });
   } catch (error) {
     console.error("[GET /api/dashboard] Error:", error);

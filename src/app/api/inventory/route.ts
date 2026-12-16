@@ -1,15 +1,11 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { prisma } from "@/lib/prisma";
-
-function startOfToday(): Date {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-}
+import { startOfTodayWIB } from "@/lib/format";
 
 export async function GET() {
   await connection();
   try {
-    const todayStart = startOfToday();
+    const todayStart = startOfTodayWIB();
 
     const [materials, menuItems, todayPaidTx, recentLogs] = await Promise.all([
       prisma.rawMaterial.findMany({

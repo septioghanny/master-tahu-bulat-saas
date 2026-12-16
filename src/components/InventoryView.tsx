@@ -86,6 +86,7 @@ export function InventoryView() {
   const [inputAmount, setInputAmount] = useState("");
   const [inputNote, setInputNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const fetchInventory = useCallback(async (silent = false) => {
@@ -131,7 +132,14 @@ export function InventoryView() {
   ) => {
     setSelectedMaterial(material);
     setModalAction(action);
-    setInputAmount(action === "RESTOCK" ? "" : String(material.currentStock));
+    setModalError(null);
+    setInputAmount(
+      action === "RESTOCK"
+        ? ""
+        : action === "SET_DAILY_OPENING"
+          ? String(material.initialDailyStock)
+          : String(material.currentStock)
+    );
     setInputNote("");
   };
 
@@ -140,9 +148,13 @@ export function InventoryView() {
     if (!selectedMaterial || saving) return;
 
     const amount = Number(inputAmount);
-    if (!Number.isFinite(amount) || amount < 0) return;
+    if (!Number.isFinite(amount) || amount < 0) {
+      setModalError("Masukkan angka jumlah stok yang valid.");
+      return;
+    }
 
     setSaving(true);
+    setModalError(null);
     try {
       const res = await fetch("/api/inventory", {
         method: "POST",
@@ -154,14 +166,19 @@ export function InventoryView() {
           note: inputNote,
         }),
       });
-      if (!res.ok) throw new Error("Gagal menyimpan perubahan stok.");
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(json.error || "Gagal menyimpan perubahan stok.");
+      }
 
       setSelectedMaterial(null);
       setToast(`Stok ${selectedMaterial.name} berhasil diperbarui.`);
       setTimeout(() => setToast(null), 3500);
       await fetchInventory(true);
     } catch (err) {
-      console.error(err);
+      setModalError(
+        err instanceof Error ? err.message : "Gagal menyimpan perubahan stok."
+      );
     } finally {
       setSaving(false);
     }
@@ -373,11 +390,11 @@ export function InventoryView() {
               </div>
 
               {/* Tombol Aksi */}
-              <div className="mt-4 flex gap-2">
+              <div className="mt-4 grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => openStockModal(mat, "RESTOCK")}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2.5 text-xs font-extrabold text-white transition hover:bg-slate-800 active:scale-95"
+                  className="flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2.5 text-xs font-extrabold text-white transition hover:bg-slate-800 active:scale-95"
                 >
                   <PlusCircle className="h-4 w-4 text-amber-400" />
                   Tambah Stok
@@ -385,10 +402,17 @@ export function InventoryView() {
                 <button
                   type="button"
                   onClick={() => openStockModal(mat, "ADJUST")}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-extrabold text-slate-800 transition hover:bg-slate-50 active:scale-95"
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-extrabold text-slate-800 transition hover:bg-slate-50 active:scale-95"
                 >
                   <SlidersHorizontal className="h-4 w-4 text-slate-600" />
                   Stok Opname
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openStockModal(mat, "SET_DAILY_OPENING")}
+                  className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100 active:scale-95"
+                >
+                  Set Stok Awal Harian (Buka Gerobak)
                 </button>
               </div>
             </div>
@@ -498,7 +522,9 @@ export function InventoryView() {
               <h3 className="text-lg font-black text-slate-900">
                 {modalAction === "RESTOCK"
                   ? `Tambah Stok: ${selectedMaterial.name}`
-                  : `Stok Opname Fisik: ${selectedMaterial.name}`}
+                  : modalAction === "SET_DAILY_OPENING"
+                    ? `Set Stok Awal Harian: ${selectedMaterial.name}`
+                    : `Stok Opname Fisik: ${selectedMaterial.name}`}
               </h3>
               <button
                 type="button"
@@ -517,11 +543,19 @@ export function InventoryView() {
             </p>
 
             <form onSubmit={handleSubmitStock} className="mt-4 space-y-4">
+              {modalError && (
+                <div className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+                  {modalError}
+                </div>
+              )}
+
               <div>
                 <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
                   {modalAction === "RESTOCK"
                     ? `Jumlah Tambahan (${selectedMaterial.unit})`
-                    : `Jumlah Fisik Aktual di Gerobak (${selectedMaterial.unit})`}
+                    : modalAction === "SET_DAILY_OPENING"
+                      ? `Target Stok Awal Buka Gerobak (${selectedMaterial.unit})`
+                      : `Jumlah Fisik Aktual di Gerobak (${selectedMaterial.unit})`}
                 </label>
                 <input
                   type="number"

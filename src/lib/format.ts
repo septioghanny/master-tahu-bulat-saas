@@ -16,9 +16,19 @@ export function formatNumber(value: number): string {
   }).format(value);
 }
 
+export function startOfTodayWIB(): Date {
+  const wibOffsetMs = 7 * 60 * 60 * 1000;
+  const wibNow = new Date(Date.now() + wibOffsetMs);
+  return new Date(
+    Date.UTC(wibNow.getUTCFullYear(), wibNow.getUTCMonth(), wibNow.getUTCDate()) -
+      wibOffsetMs
+  );
+}
+
 export function formatTimeWIB(dateInput: string | Date): string {
   const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
   return new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
@@ -29,6 +39,7 @@ export function formatTimeWIB(dateInput: string | Date): string {
 export function formatDateTimeID(dateInput: string | Date): string {
   const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
   return new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
     day: "2-digit",
     month: "short",
     year: "numeric",

@@ -45,6 +45,17 @@ const CANCEL_STATUSES = new Set([
   "failed",
 ]);
 
+const PAID_STATUSES = new Set([
+  "settlement",
+  "capture",
+  "paid",
+  "succeeded",
+  "success",
+  "completed",
+]);
+
+const PENDING_STATUSES = new Set(["pending", "waiting", "unpaid"]);
+
 export async function POST(request: NextRequest) {
   try {
     const rawBody = (await request.json()) as WebhookPayload;
@@ -83,13 +94,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Idempotency: jika transaksi sudah PAID sebelumnya, kembalikan sukses tanpa potong ulang BOM
+    // Idempotency: jika transaksi sudah berstatus terminal, kembalikan tanpa duplikasi mutasi/log
     if (existingTx.status === "PAID") {
       return NextResponse.json({
         ok: true,
         idempotent: true,
         status: existingTx.status,
         message: "Transaksi sudah tercatat LUNAS sebelumnya.",
+        transaction: existingTx,
+      });
+    }
+
+    if (
+      existingTx.status === "CANCELLED" ||
+      existingTx.status === "ANOMALY_UNDERPAID"
+    ) {
+      return NextResponse.json({
+        ok: false,
+        idempotent: true,
+        status: existingTx.status,
+        message: `Transaksi sudah berstatus final (${existingTx.status}).`,
         transaction: existingTx,
       });
     }
@@ -109,6 +133,16 @@ export async function POST(request: NextRequest) {
           : "SIMULATOR");
 
     const rawPayloadStr = JSON.stringify(rawBody);
+
+    // 0. Handle Pending notification dari gateway (jangan pernah tandai PAID saat masih pending)
+    if (PENDING_STATUSES.has(rawStatus)) {
+      return NextResponse.json({
+        ok: true,
+        status: "PENDING",
+        message: "Transaksi masih menunggu pembayaran di payment gateway.",
+        transaction: existingTx,
+      });
+    }
 
     // 1. Handle Batal / Timeout / Expired
     if (CANCEL_STATUSES.has(rawStatus)) {
@@ -157,9 +191,29 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    if (!PAID_STATUSES.has(rawStatus)) {
+      return NextResponse.json(
+        {
+          error: `Status webhook tidak dikenali: ${rawStatus}.`,
+        },
+        { status: 400 }
+      );
+    }
+
     // 2. Parse nominal pembayaran aktual yang masuk dari Payment Gateway
     const rawAmountValue =
       rawBody.paid_amount ?? rawBody.gross_amount ?? rawBody.amount;
+
+    if (
+      rawAmountValue === undefined ||
+      rawAmountValue === null ||
+      String(rawAmountValue).trim() === ""
+    ) {
+      return NextResponse.json(
+        { error: "Nominal pembayaran (paid_amount / gross_amount) wajib diisi." },
+        { status: 400 }
+      );
+    }
 
     const paidAmount = Math.round(Number(rawAmountValue));
 

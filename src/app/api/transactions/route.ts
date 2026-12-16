@@ -115,6 +115,7 @@ export async function POST(request: NextRequest) {
         ? generateDynamicQrisPayload({
             orderCode,
             amount: expectedAmount,
+            outletTag,
           })
         : null;
 
